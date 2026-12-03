@@ -1,0 +1,293 @@
+---
+title: "Analisis Pengaruh Ketepatan Jawaban, Kecepatan Respons, dan Kemudahan Penggunaan Gemini AI terhadap Efektivitas Belajar Mandiri Mahasiswa Fakultas Teknik UNTIRTA"
+author: "Kelompok Statistika - Fakultas Teknik UNTIRTA"
+date: "2026"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    theme: flatly
+    number_sections: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+library(tidyverse)
+library(lmtest)
+library(car)
+library(psych)
+library(ggplot2)
+library(knitr)
+```
+
+# Persiapan dan Pembersihan Data
+
+Tahap ini memuat data mentah hasil kuesioner Google Forms, menyaring responden yang pernah menggunakan Gemini AI untuk belajar mandiri, serta mengonversi jawaban skala Likert menjadi skor numerik (1–5).
+
+```{r load-clean}
+nama_file <- "Efektivitas Penggunaan Gemini AI sebagai Media Belajar Mandiri Mahasiswa Teknik   (Responses) - Form Responses 1.csv"
+raw_data <- read_csv(nama_file, show_col_types = FALSE)
+
+colnames(raw_data) <- c(
+  "Timestamp", "Prodi", "Pernah_Pakai",
+  "X1_1", "X1_2", "X2_1", "X2_2",
+  "X3_1", "X3_2", "Y_1", "Y_2"
+)
+
+# Ringkasan penggunaan Gemini AI dari seluruh responden masuk
+kable(table(raw_data$Pernah_Pakai), col.names = c("Status Penggunaan", "Jumlah Responden"),
+      caption = "Distribusi Pengalaman Penggunaan Gemini AI")
+
+# Filter responden valid (Pernah / Sering)
+df <- raw_data %>%
+  filter(Pernah_Pakai == "Pernah / Sering")
+
+# Sebaran Program Studi responden valid
+kable(sort(table(df$Prodi), decreasing = TRUE), col.names = c("Program Studi", "Jumlah"),
+      caption = "Sebaran Program Studi Responden Valid (n = 56)")
+
+# Konversi teks skala Likert ke skor numerik 1 - 5
+df_num <- df %>%
+  mutate(
+    X1_1_num = case_when(
+      X1_1 == "Sangat Tidak Tepat" ~ 1,
+      X1_1 == "Kurang Tepat" ~ 2,
+      X1_1 == "Cukup Tepat" ~ 3,
+      X1_1 == "Tepat" ~ 4,
+      X1_1 == "Sangat Tepat" ~ 5
+    ),
+    X1_2_num = case_when(
+      X1_2 == "Sering Keliru" ~ 1,
+      X1_2 == "Kurang Akurat" ~ 2,
+      X1_2 == "Cukup Akurat" ~ 3,
+      X1_2 == "Sering Akurat" ~ 4,
+      X1_2 == "Selalu Akurat" ~ 5
+    ),
+    X2_1_num = case_when(
+      X2_1 == "Sangat Lambat" ~ 1,
+      X2_1 == "Kurang Cepat" ~ 2,
+      X2_1 == "Cukup Cepat" ~ 3,
+      X2_1 == "Cepat" ~ 4,
+      X2_1 == "Sangat Cepat" ~ 5
+    ),
+    X2_2_num = case_when(
+      X2_2 == "Lebih Lama" ~ 1,
+      X2_2 == "Kurang Hemat Waktu" ~ 2,
+      X2_2 == "Sama Saja" ~ 3,
+      X2_2 == "Lebih Hemat Waktu" ~ 4,
+      X2_2 == "Jauh Lebih Hemat Waktu" ~ 5
+    ),
+    X3_1_num = case_when(
+      X3_1 == "Sangat Sulit" ~ 1,
+      X3_1 == "Kurang Mudah" ~ 2,
+      X3_1 == "Cukup Mudah" ~ 3,
+      X3_1 == "Mudah" ~ 4,
+      X3_1 == "Sangat Mudah" ~ 5
+    ),
+    X3_2_num = case_when(
+      X3_2 == "Sangat Tidak Jelas" ~ 1,
+      X3_2 == "Kurang Jelas" ~ 2,
+      X3_2 == "Cukup Jelas" ~ 3,
+      X3_2 == "Jelas & Mudah Dipahami" ~ 4,
+      X3_2 == "Sangat Jelas & Mudah Dipahami" ~ 5
+    ),
+    Y_1_num = case_when(
+      Y_1 == "Tidak Meningkat" ~ 1,
+      Y_1 == "Kurang Meningkat" ~ 2,
+      Y_1 == "Cukup Meningkat" ~ 3,
+      Y_1 == "Meningkat" ~ 4,
+      Y_1 == "Sangat Meningkat" ~ 5
+    ),
+    Y_2_num = case_when(
+      Y_2 == "Sangat Tidak Efektif" ~ 1,
+      Y_2 == "Kurang Efektif" ~ 2,
+      Y_2 == "Cukup Efektif" ~ 3,
+      Y_2 == "Efektif" ~ 4,
+      Y_2 == "Sangat Efektif" ~ 5
+    )
+  ) %>%
+  mutate(
+    X1 = X1_1_num + X1_2_num, # Ketepatan Jawaban
+    X2 = X2_1_num + X2_2_num, # Kecepatan Respons
+    X3 = X3_1_num + X3_2_num, # Kemudahan Penggunaan
+    Y  = Y_1_num + Y_2_num    # Efektivitas Belajar Mandiri
+  )
+
+# Simpan dataset bersih untuk arsip GitHub
+write_csv(df_num, "dataset_bersih_numerik.csv")
+```
+
+# Statistik Deskriptif
+
+Ringkasan ukuran pemusatan dan penyebaran data untuk skor total masing-masing variabel ($X_1, X_2, X_3, Y$) pada $n = 56$ responden valid (rentang skor 2–10).
+
+```{r deskriptif}
+desc_stats <- df_num %>%
+  select(X1, X2, X3, Y) %>%
+  psych::describe() %>%
+  select(n, mean, sd, median, min, max)
+
+kable(round(desc_stats, 3), caption = "Statistik Deskriptif Variabel Penelitian")
+```
+
+# Uji Validitas dan Reliabilitas Instrumen
+
+## Uji Validitas (Korelasi Pearson)
+Kriteria validitas menggunakan $r_{\text{tabel}}$ pada $n = 56$ ($df = 54$, taraf signifikansi $\alpha = 0,05$) sebesar **0,263**.
+
+```{r validitas}
+item_list <- list(
+  c("X1.1", "X1_1_num", "X1"),
+  c("X1.2", "X1_2_num", "X1"),
+  c("X2.1", "X2_1_num", "X2"),
+  c("X2.2", "X2_2_num", "X2"),
+  c("X3.1", "X3_1_num", "X3"),
+  c("X3.2", "X3_2_num", "X3"),
+  c("Y.1",  "Y_1_num",  "Y"),
+  c("Y.2",  "Y_2_num",  "Y")
+)
+
+hasil_validitas <- map_dfr(item_list, function(x) {
+  uji <- cor.test(df_num[[x[2]]], df_num[[x[3]]], method = "pearson")
+  tibble(
+    Butir = x[1],
+    r_hitung = round(as.numeric(uji$estimate), 3),
+    r_tabel = 0.263,
+    p_value = round(uji$p.value, 4),
+    Keterangan = ifelse(uji$estimate > 0.263 & uji$p.value < 0.05, "Valid", "Tidak Valid")
+  )
+})
+
+kable(hasil_validitas, caption = "Hasil Uji Validitas Instrumen Kuesioner")
+```
+
+## Uji Reliabilitas (Cronbach's Alpha)
+Instrumen dinyatakan reliabel apabila nilai *Cronbach's Alpha* $> 0,60$.
+
+```{r reliabilitas}
+alpha_total <- psych::alpha(df_num %>% select(X1_1_num:Y_2_num), check.keys = FALSE)$total$raw_alpha
+alpha_x1 <- psych::alpha(df_num %>% select(X1_1_num, X1_2_num))$total$raw_alpha
+alpha_x2 <- psych::alpha(df_num %>% select(X2_1_num, X2_2_num))$total$raw_alpha
+alpha_x3 <- psych::alpha(df_num %>% select(X3_1_num, X3_2_num))$total$raw_alpha
+alpha_y  <- psych::alpha(df_num %>% select(Y_1_num, Y_2_num))$total$raw_alpha
+
+tabel_reliabilitas <- tibble(
+  Variabel = c("Ketepatan Jawaban (X1)", "Kecepatan Respons (X2)",
+               "Kemudahan Penggunaan (X3)", "Efektivitas Belajar Mandiri (Y)",
+               "Keseluruhan Instrumen (8 Butir)"),
+  Cronbach_Alpha = round(c(alpha_x1, alpha_x2, alpha_x3, alpha_y, alpha_total), 3),
+  Keterangan = ifelse(c(alpha_x1, alpha_x2, alpha_x3, alpha_y, alpha_total) > 0.60,
+                      "Reliabel", "Tidak Reliabel")
+)
+
+kable(tabel_reliabilitas, caption = "Hasil Uji Reliabilitas Cronbach's Alpha")
+```
+
+# Analisis Regresi Linear Berganda
+
+Model persamaan regresi: $Y = \beta_0 + \beta_1 X_1 + \beta_2 X_2 + \beta_3 X_3 + \varepsilon$.
+
+```{r regresi}
+model <- lm(Y ~ X1 + X2 + X3, data = df_num)
+summary_model <- summary(model)
+print(summary_model)
+
+# Tabel koefisien rapi
+coef_table <- as.data.frame(summary_model$coefficients)
+coef_table$Variabel <- c("Konstanta", "Ketepatan Jawaban (X1)",
+                         "Kecepatan Respons (X2)", "Kemudahan Penggunaan (X3)")
+coef_table <- coef_table %>%
+  select(Variabel, B = Estimate, SE = `Std. Error`, t = `t value`, p = `Pr(>|t|)`)
+
+kable(coef_table, digits = 3, caption = "Hasil Estimasi Regresi Linear Berganda (n = 56)")
+```
+
+# Uji Asumsi Klasik
+
+Pengujian lima asumsi klasik *Ordinary Least Squares* (OLS): Normalitas (*Shapiro-Wilk*), Heteroskedastisitas (*Breusch-Pagan*), Multikolinearitas (*VIF*), Linearitas (*Ramsey RESET*), dan Autokorelasi (*Breusch-Godfrey*).
+
+```{r asumsi-klasik}
+sw_test <- shapiro.test(residuals(model))
+bp_test <- bptest(model)
+reset_test <- resettest(model, power = 2:3, type = "fitted")
+bg_test <- bgtest(model, order = 1)
+vif_vals <- vif(model)
+
+tabel_asumsi <- tibble(
+  Uji_Asumsi = c("1. Normalitas (Shapiro-Wilk)",
+                 "2. Heteroskedastisitas (Breusch-Pagan)",
+                 "3. Linearitas (Ramsey RESET)",
+                 "4. Autokorelasi (Breusch-Godfrey)"),
+  Statistik = round(c(sw_test$statistic, bp_test$statistic,
+                      reset_test$statistic, bg_test$statistic), 4),
+  p_value = round(c(sw_test$p.value, bp_test$p.value,
+                    reset_test$p.value, bg_test$p.value), 4),
+  Kriteria = "p-value > 0,05",
+  Status = ifelse(c(sw_test$p.value, bp_test$p.value,
+                    reset_test$p.value, bg_test$p.value) > 0.05,
+                  "Terpenuhi", "Tidak Terpenuhi")
+)
+
+kable(tabel_asumsi, caption = "Ringkasan Uji Asumsi Klasik (Uji Hipotesis Residual)")
+
+tabel_vif <- tibble(
+  Variabel = c("Ketepatan Jawaban (X1)", "Kecepatan Respons (X2)", "Kemudahan Penggunaan (X3)"),
+  VIF = round(as.numeric(vif_vals), 3),
+  Kriteria = "VIF < 10",
+  Status = ifelse(vif_vals < 10, "Tidak Terjadi Multikolinearitas", "Terjadi Multikolinearitas")
+)
+
+kable(tabel_vif, caption = "Hasil Uji Multikolinearitas (VIF)")
+```
+
+# Visualisasi Grafik (300 DPI untuk Poster)
+
+```{r grafik, fig.width=6.5, fig.height=4.5}
+df_num$Prediksi <- fitted(model)
+
+# Grafik 1: Aktual vs Prediksi
+p1 <- ggplot(df_num, aes(x = Prediksi, y = Y)) +
+  geom_jitter(width = 0.12, height = 0.12, color = "#1D4ED8", alpha = 0.75, size = 3) +
+  geom_abline(intercept = 0, slope = 1, color = "#B91C1C", linewidth = 1.1) +
+  labs(
+    title = "Aktual vs Prediksi Efektivitas Belajar Mandiri (n = 56)",
+    x = "Prediksi Model (Skor)",
+    y = "Aktual (Skor)"
+  ) +
+  theme_classic(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 12, hjust = 0.5),
+    axis.title = element_text(face = "bold")
+  )
+
+print(p1)
+ggsave("Gambar1_Aktual_vs_Prediksi.png", plot = p1, width = 6, height = 4.5, dpi = 300)
+
+# Grafik 2: Koefisien Regresi & 95% CI
+ci <- confint(model)[-1, ]
+plot_coef <- tibble(
+  Variabel = c("Ketepatan Jawaban (X1)", "Kecepatan Respons (X2)", "Kemudahan Penggunaan (X3)"),
+  B = coef(model)[-1],
+  CI_Low = ci[, 1],
+  CI_High = ci[, 2]
+)
+
+p2 <- ggplot(plot_coef, aes(x = reorder(Variabel, B), y = B)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  geom_errorbar(aes(ymin = CI_Low, ymax = CI_High), width = 0.18, color = "#1E3A8A", linewidth = 1) +
+  geom_point(size = 4, color = "#1D4ED8") +
+  coord_flip() +
+  labs(
+    title = "Pengaruh Parsial Variabel X terhadap Efektivitas Belajar (Y)",
+    x = "",
+    y = "Koefisien Regresi (B) & 95% CI"
+  ) +
+  theme_classic(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold", size = 11, hjust = 0.5),
+    axis.title = element_text(face = "bold")
+  )
+
+print(p2)
+ggsave("Gambar2_Koefisien_Regresi.png", plot = p2, width = 6.5, height = 3.8, dpi = 300)
+```
